@@ -114,6 +114,7 @@ cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/"
 # Licence notices, assembled from the licence files of the exact versions built.
 "$ROOT/Scripts/make-notices.sh" > "$APP/Contents/Resources/ThirdPartyNotices.md"
 cp "$APP/Contents/Resources/ThirdPartyNotices.md" "$ROOT/ThirdPartyNotices.md"
+cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -170,7 +171,8 @@ rm -rf "$STAGING" "$DMG"
 mkdir -p "$STAGING"
 cp -R "$APP" "$STAGING/"
 ln -s /Applications "$STAGING/Applications"
-cp "$ROOT/LICENSE" "$ROOT/ThirdPartyNotices.md" "$STAGING/"
+# The licence files travel inside the app (Contents/Resources), so the window holds only the app.
+cp "$ROOT/Scripts/dmg/DS_Store" "$STAGING/.DS_Store"  # window layout: the app on the left, Applications on the right
 hdiutil create -quiet -volname "$APP_NAME" -srcfolder "$STAGING" -ov -format UDZO "$DMG" || die "creating the disk image failed"
 codesign --force --sign "$SIGN" "$DMG" 2>/dev/null || true
 
