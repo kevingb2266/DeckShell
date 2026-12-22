@@ -94,6 +94,12 @@ for lib in libfreerdp3.3.dylib libfreerdp-client3.3.dylib libwinpr3.3.dylib libs
   cp "Vendor/_install/universal/lib/$lib" "$APP/Contents/Frameworks/"
 done
 
+# libssl still looks for libcrypto in the folder where it was compiled. Point it at the
+# bundled copy, or the app fails to start once it leaves the build folder.
+for arch in arm64 x86_64; do
+  install_name_tool -change "$ROOT/Vendor/_build/openssl-install-$arch/lib/libcrypto.3.dylib" "@rpath/libcrypto.3.dylib" "$APP/Contents/Frameworks/libssl.3.dylib"
+done
+
 # Resource bundles SwiftPM produced for the dependencies (e.g. SwiftTerm's Metal shader).
 find "$PRODUCTS" -maxdepth 1 -name '*.bundle' -exec cp -R {} "$APP/Contents/Resources/" \;
 
