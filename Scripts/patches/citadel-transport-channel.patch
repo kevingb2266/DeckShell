@@ -1,0 +1,17 @@
+diff --git a/Sources/Citadel/Client.swift b/Sources/Citadel/Client.swift
+index a0d0eb3..199d54d 100644
+--- a/Sources/Citadel/Client.swift
++++ b/Sources/Citadel/Client.swift
+@@ -122,6 +122,12 @@ public final class SSHClient {
+     public var isConnected: Bool {
+         session.channel.isActive
+     }
++
++    /// DeckShell: the authenticated transport, so applications can open their own
++    /// child channels (interactive PTY shells) instead of going through `executeCommand`.
++    public var transportChannel: Channel {
++        session.channel
++    }
+     
+     /// The event loop that this SSH connection is running on.
+     public var eventLoop: EventLoop {

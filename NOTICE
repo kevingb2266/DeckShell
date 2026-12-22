@@ -1,0 +1,6 @@
+DeckShell
+Copyright 2026 The DeckShell Authors
+
+This product includes software developed by the following projects:
+SwiftTerm, Citadel, SwiftNIO (including NIOSSH and NIOSSL), swift-crypto,
+FreeRDP / WinPR and OpenSSL 3. See ThirdPartyNotices.md for details.

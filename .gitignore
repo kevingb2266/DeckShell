@@ -1,0 +1,7 @@
+.build/
+build/
+Vendor/
+*.xcodeproj
+.DS_Store
+# libcurl headers are copied here from the macOS SDK by build.sh
+Sources/CCurl/curl/
