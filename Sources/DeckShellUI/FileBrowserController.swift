@@ -6,6 +6,16 @@ import DeckShellSSH
 import Foundation
 import UniformTypeIdentifiers
 
+enum OverwriteChoice { case overwrite, skip }
+
+/// What to do with files that exist on the server already, for one upload.
+private final class OverwritePolicy {
+    /// Set once "apply to all" was ticked.
+    var choice: OverwriteChoice?
+    /// Remote folders listed already, with the file names and folder names in them.
+    var listed: [String: (files: Set<String>, folders: Set<String>)] = [:]
+}
+
 /// What a delete left behind.
 struct DeleteReport: Identifiable {
     let id = UUID()
@@ -321,14 +331,15 @@ final class FileBrowserController: ObservableObject {
         let target = directory ?? path
         let job = queue.makeJob(.upload, named: Self.jobName(for: urls.map(\.lastPathComponent)))
         Task {
-            for url in urls { await uploadItem(url, into: target, job: job) }
+            let policy = OverwritePolicy()
+            for url in urls { await uploadItem(url, into: target, job: job, policy: policy) }
             job.finishCollecting()
         }
     }
 
     /// Walks a file or folder. A folder that cannot be made or read is reported on the job
     /// and skipped; the other files still go through.
-    private func uploadItem(_ url: URL, into directory: String, job: TransferJob) async {
+    private func uploadItem(_ url: URL, into directory: String, job: TransferJob, policy: OverwritePolicy) async {
         guard !job.isCancelled else { return }
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
@@ -360,13 +371,48 @@ final class FileBrowserController: ObservableObject {
                 job.note("Could not read the local folder \(url.lastPathComponent)")
                 return
             }
-            for child in children { await uploadItem(child, into: remotePath, job: job) }
+            for child in children { await uploadItem(child, into: remotePath, job: job, policy: policy) }
         } else {
+            // A file or a folder of the same name is skipped unless the user says to overwrite it.
+            let name = url.lastPathComponent
+            let names = await remoteNames(in: directory, service: service, policy: policy)
+            let remoteIsFolder = names.folders.contains(name)
+            if remoteIsFolder || names.files.contains(name) {
+                guard decideOverwrite(name, in: directory, policy: policy, remote: true, isFolder: remoteIsFolder) else { return }
+                if remoteIsFolder {
+                    // Overwriting a folder means removing it first, with everything inside it.
+                    let left = await service.delete(RemoteFileEntry(name: name, path: remotePath, isDirectory: true))
+                    guard left.isEmpty else {
+                        job.note("Could not replace the folder \(name)")
+                        return
+                    }
+                }
+            }
             queue.enqueue(.upload, fileName: url.lastPathComponent, remotePath: remotePath, localURL: url, job: job) { [weak service] progress in
                 guard let service else { throw FileTransferError("Connection closed") }
                 try await service.upload(localURL: url, to: remotePath, progress: progress)
             }
         }
+    }
+
+    /// The names in a remote folder. Each folder is listed once per upload.
+    private func remoteNames(in directory: String, service: FileTransferProtocol, policy: OverwritePolicy) async -> (files: Set<String>, folders: Set<String>) {
+        if let known = policy.listed[directory] { return known }
+        // A folder that cannot be listed counts as empty, so the upload goes ahead as it used to.
+        let entries = (try? await service.listDirectory(directory)) ?? []
+        let names = (files: Set(entries.filter { !$0.isDirectory }.map(\.name)),
+                     folders: Set(entries.filter(\.isDirectory).map(\.name)))
+        policy.listed[directory] = names
+        return names
+    }
+
+    /// Asks about a file that exists on the server, unless the answer was given for all.
+    /// Returns `true` to overwrite it.
+    private func decideOverwrite(_ name: String, in directory: String, policy: OverwritePolicy, remote: Bool, isFolder: Bool = false) -> Bool {
+        if let choice = policy.choice, !isFolder { return choice == .overwrite }
+        let (choice, forAll) = Prompt.overwrite(name: name, in: directory, remote: remote, isFolder: isFolder)
+        if forAll { policy.choice = choice }
+        return choice == .overwrite
     }
 
     /// Downloads entries into `directory`, or the Downloads folder when `nil`. Folders are
@@ -375,12 +421,13 @@ final class FileBrowserController: ObservableObject {
         let target = directory ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
         let job = queue.makeJob(.download, named: Self.jobName(for: entries.map(\.name)))
         Task {
-            for entry in entries { await downloadEntry(entry, into: target, job: job) }
+            let policy = OverwritePolicy()
+            for entry in entries { await downloadEntry(entry, into: target, job: job, policy: policy) }
             job.finishCollecting()
         }
     }
 
-    private func downloadEntry(_ entry: RemoteFileEntry, into directory: URL, job: TransferJob) async {
+    private func downloadEntry(_ entry: RemoteFileEntry, into directory: URL, job: TransferJob, policy: OverwritePolicy) async {
         guard !job.isCancelled else { return }
         guard let service else {
             job.note("Not connected")
@@ -402,8 +449,15 @@ final class FileBrowserController: ObservableObject {
                 job.note("Could not read the folder \(entry.name)")
                 return
             }
-            for child in children { await downloadEntry(child, into: localURL, job: job) }
+            for child in children { await downloadEntry(child, into: localURL, job: job, policy: policy) }
         } else {
+            // Something of the same name on this Mac is skipped unless the user says to overwrite it.
+            var localIsFolder: ObjCBool = false
+            let existsLocally = FileManager.default.fileExists(atPath: localURL.path, isDirectory: &localIsFolder)
+            if existsLocally,
+               !decideOverwrite(entry.name, in: directory.path, policy: policy, remote: false, isFolder: localIsFolder.boolValue) {
+                return
+            }
             queue.enqueue(.download, fileName: entry.name, remotePath: entry.path, localURL: localURL,
                           expectedSize: Int64(entry.size), job: job) { [weak service] progress in
                 guard let service else { throw FileTransferError("Connection closed") }

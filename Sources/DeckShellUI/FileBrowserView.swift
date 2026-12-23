@@ -569,6 +569,27 @@ enum Prompt {
         return value.isEmpty ? nil : value
     }
 
+    /// Asks what to do with a file that is on the server already, and whether that answer
+    /// should count for every file left in this upload.
+    static func overwrite(name: String, in directory: String, remote: Bool, isFolder: Bool = false) -> (choice: OverwriteChoice, forAll: Bool) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = remote ? "“\(name)” already exists on the server." : "“\(name)” already exists on this Mac."
+        alert.informativeText = isFolder
+            ? "A folder with this name is in \(directory).\nOverwriting replaces the folder and everything inside it. This cannot be undone."
+            : "A file with this name is in \(directory).\nOverwriting replaces it and cannot be undone."
+        alert.showsSuppressionButton = true
+        alert.suppressionButton?.title = remote ? "Do this for all files in this upload" : "Do this for all files in this download"
+        // The first button is the one Return presses: Skip when a folder would be replaced.
+        if isFolder { alert.addButton(withTitle: "Skip") }
+        alert.addButton(withTitle: "Overwrite")
+        if !isFolder { alert.addButton(withTitle: "Skip") }
+        let response = alert.runModal()
+        let overwriteButton: NSApplication.ModalResponse = isFolder ? .alertSecondButtonReturn : .alertFirstButtonReturn
+        let choice: OverwriteChoice = response == overwriteButton ? .overwrite : .skip
+        return (choice, alert.suppressionButton?.state == .on)
+    }
+
     /// Returns `true` when the user confirmed.
     static func confirm(title: String, message: String, destructive: Bool, action: String? = nil) -> Bool {
         let alert = NSAlert()
