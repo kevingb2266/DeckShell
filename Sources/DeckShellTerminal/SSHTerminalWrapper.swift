@@ -166,8 +166,19 @@ final class ShellTerminalView: TerminalView, NSMenuItemValidation {
         NSPasteboard.general.setString(text, forType: .string)
     }
 
-    /// Sends the clipboard to the server through the terminal's own paste, so that programs
-    /// which ask for it still see where the pasted text starts and ends.
+    /// The terminal's own paste sends the start marker, the text and the end marker as three
+    /// separate writes. When the last one arrives late, zsh has already stopped waiting for it
+    /// and shows a stray "~" that Backspace cannot remove. One write always arrives together.
+    override func paste(_ sender: Any) {
+        guard let text = NSPasteboard.general.string(forType: .string) else { return }
+        var data = Data()
+        if terminal.bracketedPasteMode { data.append(contentsOf: [0x1b, 0x5b, 0x32, 0x30, 0x30, 0x7e]) }
+        data.append(Data(text.utf8))
+        if terminal.bracketedPasteMode { data.append(contentsOf: [0x1b, 0x5b, 0x32, 0x30, 0x31, 0x7e]) }
+        guard !data.isEmpty else { return }
+        send(data: Array(data)[...])
+    }
+
     @objc private func pasteText() {
         paste(self)
     }
