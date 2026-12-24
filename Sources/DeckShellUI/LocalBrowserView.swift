@@ -27,6 +27,9 @@ struct LocalBrowserView: View {
                 Spacer()
                 Text("Size")
                     .frame(width: 84, alignment: .trailing)
+                Text("Modified")
+                    .frame(width: 100, alignment: .leading)
+                    .padding(.leading, 12)
             }
             .font(.system(size: 11, weight: .medium))
             .foregroundStyle(.secondary)
@@ -259,7 +262,7 @@ struct LocalBrowserView: View {
     private func reload() {
         let listed = (try? FileManager.default.contentsOfDirectory(
             at: url,
-            includingPropertiesForKeys: [.isDirectoryKey],
+            includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey],
             options: showHidden ? [] : [.skipsHiddenFiles]
         )) ?? []
         controller.localDirectory = url
@@ -485,6 +488,11 @@ private struct LocalFileRow: View {
 
     private var isFolder: Bool { url.hasDirectoryPath }
 
+    private var modified: String {
+        let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()
+        return Self.dateFormatter.string(from: date)
+    }
+
     private var size: String {
         guard !isFolder else { return "" }
         let bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
@@ -504,6 +512,12 @@ private struct LocalFileRow: View {
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
                 .frame(width: 84, alignment: .trailing)
+            Text(modified)
+                .font(.system(size: 11))
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .frame(width: 100, alignment: .leading)
+                .padding(.leading, 12)
         }
         .font(.system(size: 13))
         .padding(.horizontal, 10)
@@ -514,4 +528,10 @@ private struct LocalFileRow: View {
         )
         .contentShape(Rectangle())
     }
+
+    private static let dateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yy-MM-dd HH:mm"
+        return formatter
+    }()
 }

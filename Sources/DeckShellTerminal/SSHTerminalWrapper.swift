@@ -33,7 +33,7 @@ public struct SSHTerminalWrapper: NSViewRepresentable {
         var options = TerminalOptions()
         options.scrollback = 10_000
 
-        let view = TerminalView(frame: .zero, font: Self.font(for: fontSize), options: options)
+        let view = ShellTerminalView(frame: .zero, font: Self.font(for: fontSize), options: options)
         view.terminalDelegate = context.coordinator
         view.optionAsMetaKey = true
         view.caretViewTracksFocus = true
@@ -144,5 +144,37 @@ extension TerminalView: TerminalViewView {
     public func terminalSize() -> (cols: Int, rows: Int, pixelWidth: Int, pixelHeight: Int)? {
         let cell = cellSizeInPixels(source: terminal) ?? (width: 8, height: 16)
         return (terminal.cols, terminal.rows, terminal.cols * cell.width, terminal.rows * cell.height)
+    }
+}
+
+/// The terminal view with a right-click menu: Copy and Paste.
+final class ShellTerminalView: TerminalView, NSMenuItemValidation {
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = NSMenu()
+        for (title, action) in [("Copy", #selector(copySelection)), ("Paste", #selector(pasteText))] {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    /// Puts the selected text on the clipboard.
+    @objc private func copySelection() {
+        guard let text = getSelection(), !text.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    /// Sends the clipboard to the server through the terminal's own paste, so that programs
+    /// which ask for it still see where the pasted text starts and ends.
+    @objc private func pasteText() {
+        paste(self)
+    }
+
+    /// Copy needs a selection; Paste needs text on the clipboard.
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(copySelection) { return !(getSelection() ?? "").isEmpty }
+        return NSPasteboard.general.string(forType: .string) != nil
     }
 }
