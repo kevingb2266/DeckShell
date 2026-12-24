@@ -276,8 +276,21 @@ public final class SFTPService: FileTransferProtocol, @unchecked Sendable {
         }
     }
 
+    /// A refusal sent by the server for one file operation, in plain words. The connection
+    /// itself is fine, so it must not be reported as a failed connection.
+    private static func refusal(in text: String) -> String? {
+        let lowered = text.lowercased()
+        if lowered.contains("ssh_fx_no_such_file") { return "It is no longer on the server" }
+        if lowered.contains("ssh_fx_permission_denied") { return "No permission. The item may belong to another user." }
+        if lowered.contains("ssh_fx_op_unsupported") { return "The server does not support this operation" }
+        if lowered.contains("ssh_fx_eof") { return "The file on the server is shorter than expected" }
+        if lowered.contains("ssh_fx_failure") { return "The server refused the operation and gave no reason" }
+        return nil
+    }
+
     private static func map(_ error: Error) -> FileTransferError {
         if let error = error as? FileTransferError { return error }
+        if let plain = refusal(in: String(describing: error)) { return FileTransferError(plain) }
         return FileTransferError(SSHError.from(error).message)
     }
 }
