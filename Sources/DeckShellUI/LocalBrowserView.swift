@@ -13,7 +13,8 @@ struct LocalBrowserView: View {
     @State private var backStack: [URL] = []
     @State private var forwardStack: [URL] = []
     @State private var dropTargeted = false
-    @State private var selection: URL?
+    @State private var selection: Set<URL> = []
+    @State private var selectionAnchor: URL?
     @State private var showHidden = false
     @State private var lastTap: (url: URL, at: Date)?
 
@@ -45,7 +46,7 @@ struct LocalBrowserView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(entries, id: \.self) { entry in
-                            LocalFileRow(url: entry, selected: entry == selection)
+                            LocalFileRow(url: entry, selected: selection.contains(entry))
                                 .onTapGesture { tap(entry) }
                                 .onDrag { NSItemProvider(contentsOf: entry) ?? NSItemProvider() }
                                 .contextMenu { rowMenu(for: entry) }
@@ -120,12 +121,12 @@ struct LocalBrowserView: View {
                 Button("New Folder") { createFolder(enterIt: false) }
                 Divider()
                 Button("Open") { openSelection() }
-                    .disabled(selection == nil)
-                Button("Rename") { if let item = selection { rename(item) } }
-                    .disabled(selection == nil)
+                    .disabled(selection.count != 1)
+                Button("Rename") { if let item = selection.first { rename(item) } }
+                    .disabled(selection.count != 1)
                 Divider()
-                Button("Delete", role: .destructive) { if let item = selection { delete(item) } }
-                    .disabled(selection == nil)
+                Button("Delete", role: .destructive) { if let item = selection.first { delete(item) } }
+                    .disabled(selection.count != 1)
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
@@ -141,19 +142,29 @@ struct LocalBrowserView: View {
 
     /// Acts on the highlighted row: a folder opens, a file opens in its default app.
     private func openSelection() {
-        guard let item = selection else { return }
+        guard selection.count == 1, let item = selection.first else { return }
         if item.hasDirectoryPath { navigate(to: item) } else { NSWorkspace.shared.open(item) }
     }
 
-    /// One click highlights the row. A quick second click on the same folder enters it.
+    /// One click highlights the row, Command-click adds or removes it, Shift-click takes the
+    /// rows from the last one clicked. A quick second click on the same folder enters it.
     private func tap(_ entry: URL) {
         if let last = lastTap, last.url == entry, Date().timeIntervalSince(last.at) < NSEvent.doubleClickInterval {
             lastTap = nil
             if entry.hasDirectoryPath { navigate(to: entry) }
-        } else {
-            lastTap = (entry, Date())
-            selection = entry
+            return
         }
+        lastTap = (entry, Date())
+        let flags = NSEvent.modifierFlags
+        if flags.contains(.shift), let anchor = selectionAnchor,
+           let from = entries.firstIndex(of: anchor), let to = entries.firstIndex(of: entry) {
+            selection.formUnion(entries[min(from, to)...max(from, to)])
+        } else if flags.contains(.command) {
+            if selection.contains(entry) { selection.remove(entry) } else { selection.insert(entry) }
+        } else {
+            selection = [entry]
+        }
+        selectionAnchor = entry
     }
 
     private func chooseFolder() {
@@ -171,7 +182,7 @@ struct LocalBrowserView: View {
 
     private func rowMenu(for entry: URL) -> some View {
         Group {
-            Button("Upload") { controller.upload([entry]) }
+            Button("Upload") { controller.upload(selection.contains(entry) ? Array(selection) : [entry]) }
             if entry.hasDirectoryPath {
                 Button("Enter Directory") { navigate(to: entry) }
             } else {
@@ -246,7 +257,7 @@ struct LocalBrowserView: View {
         guard let previous = backStack.popLast() else { return }
         forwardStack.append(url)
         url = previous
-        selection = nil
+        selection.removeAll()
         reload()
     }
 
@@ -254,7 +265,7 @@ struct LocalBrowserView: View {
         guard let next = forwardStack.popLast() else { return }
         backStack.append(url)
         url = next
-        selection = nil
+        selection.removeAll()
         reload()
     }
 
@@ -271,7 +282,7 @@ struct LocalBrowserView: View {
             return lhs.lastPathComponent.localizedStandardCompare(rhs.lastPathComponent) == .orderedAscending
         }
         // Keep the highlight only while the item is still listed.
-        if let current = selection, !entries.contains(current) { selection = nil }
+        selection = selection.filter(entries.contains)
     }
 }
 

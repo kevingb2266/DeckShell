@@ -44,6 +44,8 @@ final class FileBrowserController: ObservableObject {
     @Published private(set) var path = ""
     @Published private(set) var entries: [RemoteFileEntry] = []
     @Published private(set) var selection: Set<String> = []
+    /// The row the last plain or Command-click landed on; a Shift-click starts from here.
+    private var selectionAnchor: String?
     @Published private(set) var canGoBack = false
     @Published private(set) var canGoForward = false
     @Published var showHidden: Bool
@@ -264,10 +266,22 @@ final class FileBrowserController: ObservableObject {
 
     func toggleSelection(_ entry: RemoteFileEntry) {
         if selection.contains(entry.path) { selection.remove(entry.path) } else { selection.insert(entry.path) }
+        selectionAnchor = entry.path
     }
 
     func selectOnly(_ entry: RemoteFileEntry) {
         selection = [entry.path]
+        selectionAnchor = entry.path
+    }
+
+    /// Shift-click: every row from the one clicked last to this one, in the order shown.
+    func selectThrough(_ entry: RemoteFileEntry) {
+        let paths = visibleEntries.map(\.path)
+        if let anchor = selectionAnchor, let from = paths.firstIndex(of: anchor), let to = paths.firstIndex(of: entry.path) {
+            selection = Set(paths[min(from, to)...max(from, to)])
+        } else {
+            selectOnly(entry)
+        }
     }
 
     func select(paths: Set<String>) {

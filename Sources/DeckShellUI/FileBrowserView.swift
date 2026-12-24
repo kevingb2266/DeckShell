@@ -123,7 +123,10 @@ struct FileBrowserView: View {
                         ForEach(controller.visibleEntries) { entry in
                             FileRow(entry: entry, isSelected: controller.selection.contains(entry.path))
                                 .onTapGesture(count: 2) { controller.open(entry) }
-                                .onTapGesture { select(entry, adding: NSEvent.modifierFlags.contains(.command)) }
+                                .onTapGesture {
+                                    select(entry, adding: NSEvent.modifierFlags.contains(.command),
+                                           extending: NSEvent.modifierFlags.contains(.shift))
+                                }
                                 .onDrag { controller.dragProvider(for: entry) }
                                 .onDrop(of: [.fileURL], isTargeted: Binding(
                                     get: { draggingOver == entry.path },
@@ -209,8 +212,10 @@ struct FileBrowserView: View {
         controller.download(entries: entries, to: controller.localDirectory)
     }
 
-    private func select(_ entry: RemoteFileEntry, adding: Bool) {
-        if adding {
+    private func select(_ entry: RemoteFileEntry, adding: Bool, extending: Bool = false) {
+        if extending {
+            controller.selectThrough(entry)
+        } else if adding {
             controller.toggleSelection(entry)
         } else {
             controller.selectOnly(entry)
